@@ -817,7 +817,7 @@
         <form method="dialog" style="margin:0;"><button type="submit" class="btn gold">收盆关闭 (Esc)</button></form>
       </div>
     </div>
-    <div class="dialog-body"><iframe id="bigPotIframe" title="大盆全屏预览"></iframe></div>
+    <div class="dialog-body"><iframe id="bigPotIframe" title="大盆全屏预览" sandbox="allow-scripts allow-modals"></iframe></div>
   </dialog>
 
   <dialog id="archiveDialog" closedby="any" aria-labelledby="archiveDialogTitle">
@@ -901,8 +901,13 @@
     }
 
     function escHtml(s) {
-      return String(s || "").replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+      return String(s || "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
     }
+
+    // 作品是模型生成 / 现场拖入的任意 HTML：放进不同源的沙箱，只给脚本和弹窗（有作品用 alert）。
+    // 不给 allow-same-origin，否则作品能直接读写本页的 IndexedDB 投票存档、改父页面 DOM。
+    // 大盆预览的 <iframe id="bigPotIframe"> 在 HTML 里写了同样的 sandbox 值。
+    const ENTRY_SANDBOX = "allow-scripts allow-modals";
 
     function fmtTs(ts) {
       const d = new Date(ts);
@@ -947,12 +952,29 @@
       });
     }
 
+    /**
+     * 串行地给 iframe 换文档：上一次 srcdoc 导航 load 完（或 3 秒兜底）才发下一次。
+     * 沙箱 iframe 在 Chrome 里是独立进程，前一次导航还没提交就改 srcdoc，
+     * 偶尔会两次都丢掉，盆里一片空白（冷启动后第一次开大盆最容易撞上）。
+     */
+    function setFrameDoc(iframe, html) {
+      const prev = iframe._docChain || Promise.resolve();
+      iframe._docChain = prev.then(() => new Promise((resolve) => {
+        let timer = null;
+        const done = () => { clearTimeout(timer); iframe.removeEventListener("load", done); resolve(); };
+        iframe.addEventListener("load", done);
+        timer = setTimeout(done, 3000);
+        iframe.srcdoc = html;
+      }));
+      return iframe._docChain;
+    }
+
     async function mountCricketIframe(iframe, c, { suffix = "", syncScale = null, veil = null } = {}) {
       const seq = (Number(iframe.dataset.mountSeq || "0") + 1);
       iframe.dataset.mountSeq = String(seq);
       if (typeof c.html === "string") {
         if (syncScale) syncScale();
-        iframe.srcdoc = suffix ? c.html + suffix : c.html;
+        setFrameDoc(iframe, suffix ? c.html + suffix : c.html);
         if (veil) veil.classList.add("gone");
         return;
       }
@@ -961,18 +983,18 @@
         const bt = veil.querySelector('[data-role="buf-text"]');
         if (bt) bt.textContent = "⏳ 正在按需拉取作品代码…";
       } else {
-        iframe.srcdoc = `<!DOCTYPE html><html><body style="margin:0;height:100vh;display:grid;place-items:center;background:#080a12;color:#94a3b8;font:700 22px system-ui,sans-serif;">⏳ 正在按需加载作品…</body></html>`;
+        setFrameDoc(iframe, `<!DOCTYPE html><html><body style="margin:0;height:100vh;display:grid;place-items:center;background:#080a12;color:#94a3b8;font:700 22px system-ui,sans-serif;">⏳ 正在按需加载作品…</body></html>`);
       }
       try {
         const html = await loadCricketHtml(c);
         if (!iframe.isConnected || iframe.dataset.mountSeq !== String(seq)) return;
         if (syncScale) syncScale();
-        iframe.srcdoc = suffix ? html + suffix : html;
+        setFrameDoc(iframe, suffix ? html + suffix : html);
         if (veil) veil.classList.add("gone");
       } catch (err) {
         if (!iframe.isConnected || iframe.dataset.mountSeq !== String(seq)) return;
         if (syncScale) syncScale();
-        iframe.srcdoc = `<!DOCTYPE html><html><body style="margin:0;height:100vh;display:grid;place-items:center;background:#080a12;color:#fca5a5;font:700 20px system-ui,sans-serif;text-align:center;padding:24px;">⚠️ 作品加载失败（${escHtml(err?.message || "网络异常")}）<br><span style="font-size:15px;color:#94a3b8;margin-top:8px;">请点击上方「🌾 草拂」重试</span></body></html>`;
+        setFrameDoc(iframe, `<!DOCTYPE html><html><body style="margin:0;height:100vh;display:grid;place-items:center;background:#080a12;color:#fca5a5;font:700 20px system-ui,sans-serif;text-align:center;padding:24px;">⚠️ 作品加载失败（${escHtml(err?.message || "网络异常")}）<br><span style="font-size:15px;color:#94a3b8;margin-top:8px;">请点击上方「🌾 草拂」重试</span></body></html>`);
         if (veil) veil.classList.add("gone");
       }
     }
@@ -2119,6 +2141,7 @@
       const frameWrap = document.createElement("div");
       frameWrap.className = "pot-frame-wrap";
       const iframe = document.createElement("iframe");
+      iframe.setAttribute("sandbox", ENTRY_SANDBOX);
       iframe.title = `${displayName(c, isDuelCtx)} 作品斗盆`;
       frameWrap.appendChild(iframe);
 
@@ -2412,7 +2435,7 @@
     const bigIframe = document.getElementById("bigPotIframe");
     let currentBig = null;
     attachLightDismissFallback(bigDialog);
-    bigDialog.addEventListener("close", () => { bigIframe.srcdoc = ""; currentBig = null; bigDialog.returnValue = ""; });
+    bigDialog.addEventListener("close", () => { setFrameDoc(bigIframe, ""); currentBig = null; bigDialog.returnValue = ""; });
     function openBigPot(c, isDuelCtx = false) {
       cancelAutoNext();
       currentBig = c;
@@ -2421,7 +2444,7 @@
         ? "🎭 竞技场盲测中"
         : `${c.channelShort} · ${c.toolChain}${c.thinkingLevel ? " · 思考:" + c.thinkingLevel : ""} · 测于 ${c.testedAt || "—"}`;
       bigTitle.textContent = `🏟️ 大盆鉴赏 · ${displayName(c, isDuelCtx)} ｜ ${metaBits}`;
-      bigIframe.srcdoc = "";
+      setFrameDoc(bigIframe, "");
       bigDialog.showModal();
       requestAnimationFrame(() => { mountCricketIframe(bigIframe, c); });
     }
