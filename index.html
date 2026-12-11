@@ -972,7 +972,7 @@
       } catch (err) {
         if (!iframe.isConnected || iframe.dataset.mountSeq !== String(seq)) return;
         if (syncScale) syncScale();
-        iframe.srcdoc = `<!DOCTYPE html><html><body style="margin:0;height:100vh;display:grid;place-items:center;background:#080a12;color:#fca5a5;font:700 20px system-ui,sans-serif;text-align:center;padding:24px;">⚠️ 作品加载失败（${escHtml(err?.message || "网络异常")}）<br><span style="font-size:15px;color:#94a3b8;margin-top:8px;">请点击上方「🌾 草拂」重试</span></body></html>`;
+        iframe.srcdoc = `<!DOCTYPE html><html><body style="margin:0;height:100vh;display:grid;place-items:center;background:#080a12;color:#fca5a5;font:700 20px system-ui,sans-serif;text-align:center;padding:24px;">⚠️ 作品加载失败（${escHtml(err?.message || "网络异常")}）<br><span style="font-size:15px;color:#94a3b8;margin-top:8px;">${location.protocol === "file:" ? "作品是按文件单独拉取的，双击打开 index.html 时浏览器会拦截。请在仓库目录跑 python3 -m http.server 再访问 http://localhost:8000/" : "请点击上方「🌾 草拂」重试"}</span></body></html>`;
         if (veil) veil.classList.add("gone");
       }
     }
