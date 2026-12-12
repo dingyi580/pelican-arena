@@ -728,9 +728,10 @@
           <div class="vs-center">
             <div class="vs-emblem">VS</div>
             <div class="vs-vote-row">
-              <button id="btnVoteDraw" class="btn" type="button">🤝 判平局</button>
+              <button id="btnVoteDraw" class="btn" type="button" title="快捷键 2">🤝 判平局</button>
               <button id="btnRandomPair" class="btn" type="button">🎲 随机抽签</button>
             </div>
+            <div style="font-size:0.72rem; color:var(--muted); letter-spacing:0.04em;">快捷键：1 投左 · 2 判平 · 3 投右 · ←/→ 翻对</div>
           </div>
 
           <div class="hud-side right">
@@ -2218,7 +2219,7 @@
         const isLeft = side === "left";
         controls.innerHTML = `
           <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-            <button type="button" class="btn ${isLeft ? "red" : "cyan"}" data-act="ko">${isLeft ? "🏆 投红方胜（单选）" : "🏆 投蓝方胜（单选）"}</button>
+            <button type="button" class="btn ${isLeft ? "red" : "cyan"}" data-act="ko" title="快捷键 ${isLeft ? "1" : "3"}">${isLeft ? "🏆 投红方胜（单选）" : "🏆 投蓝方胜（单选）"}</button>
             <button type="button" class="btn" data-act="revote" style="display:none;">↺ 重选</button>
             <button type="button" class="btn" data-act="cheer">🔥 助威</button>
           </div>
@@ -2789,7 +2790,7 @@
       spawnDanmaku(`🎲 同组随机加赛：${displayName(pool[0], true)} VS ${displayName(pool[1], true)}！`, true);
     });
 
-    // 快捷键 ← / → 翻对
+    // 快捷键 ← / → 翻对，1 / 2 / 3 投票（左胜 / 平局 / 右胜）
     document.addEventListener("keydown", (e) => {
       if (state.activeTab !== "duel") return;
       if (archiveDialog.open || bigDialog.open) return;
@@ -2799,6 +2800,10 @@
         e.preventDefault(); goPairIndex(state.activeSession.currentIndex - 1, true);
       } else if (e.key === "ArrowRight" && state.activeSession && state.activeSession.currentIndex < state.activeSession.pairs.length - 1) {
         e.preventDefault(); goPairIndex(state.activeSession.currentIndex + 1, true);
+      } else if (e.key === "1" || e.key === "2" || e.key === "3") {
+        // 已投过的场次由 castVote 自己拦（提示先点重选），这里不用重复判断
+        e.preventDefault();
+        castVote(e.key === "1" ? "left" : e.key === "2" ? "draw" : "right");
       }
     });
 
