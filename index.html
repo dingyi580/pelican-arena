@@ -2531,6 +2531,7 @@
           });
           card.querySelector('[data-act="del"]').addEventListener("click", async () => {
             if (state.sessions.length <= 1) return;
+            if (!confirm(`确定删除存档「${s.name}」吗？\n\n已投 ${votedCnt} 票，删除后无法恢复（需要的话先点「⬇ 导出 JSON」）。`)) return;
             await ArenaDB.deleteSession(s.id);
             state.sessions = await ArenaDB.getAllSessions();
             if (state.activeSession && state.activeSession.id === s.id) {
@@ -2838,8 +2839,15 @@
     ["dragleave","drop"].forEach((ev) => dropZone.addEventListener(ev, (e) => { e.preventDefault(); dropZone.classList.remove("dragover"); }));
     dropZone.addEventListener("drop", (e) => { if (e.dataTransfer?.files?.length) importHtmlFiles(e.dataTransfer.files); });
 
+    // 投票只存在访问者自己的浏览器里，清掉 / 删掉就找不回来——动手前确认一次
+    function votedCount(sess) {
+      return Object.keys(sess?.votes || {}).filter((k) => /^\d+$/.test(k)).length;
+    }
+
     document.getElementById("btnResetScores").addEventListener("click", async () => {
       if (!state.activeSession) return;
+      const n = votedCount(state.activeSession);
+      if (n > 0 && !confirm(`确定清空存档「${state.activeSession.name}」的全部 ${n} 票吗？\n\n投票只保存在本浏览器里，清空后无法恢复（需要的话先在「存档与记录」里导出 JSON）。`)) return;
       cancelAutoNext();
       state.activeSession.votes = {};
       state.activeSession.voteLog = [];
