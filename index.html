@@ -844,6 +844,8 @@
               <option value="current_group">🏟️ 与当前竞技场同组再开一局</option>
             </select>
             <button id="btnCreateSession" class="btn gold" type="button">🚀 创建并开投</button>
+            <button id="btnImportSession" class="btn" type="button" title="导入此前导出的存档 JSON">⬆ 导入存档</button>
+            <input id="importSessionFile" type="file" accept="application/json,.json" hidden />
           </div>
           <div id="sessionList" class="session-list" style="margin-top:12px;"></div>
         </div>
@@ -1993,6 +1995,44 @@
       return Math.min(fromIdx, total - 1);
     }
 
+    // 导入的存档 JSON 是不可信输入：逐字段校验类型并重建对象，不接受多余字段
+    function normalizeImportedSession(raw) {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("存档不是 JSON 对象");
+      if (!Array.isArray(raw.pairs) || !raw.pairs.length) throw new Error("缺少 pairs 赛程数组");
+      raw.pairs.forEach((pair, i) => {
+        if (!Array.isArray(pair) || pair.length !== 2 || typeof pair[0] !== "string" || typeof pair[1] !== "string") {
+          throw new Error(`pairs[${i}] 不是 [作品id, 作品id]`);
+        }
+      });
+      const votes = {};
+      if (raw.votes && typeof raw.votes === "object" && !Array.isArray(raw.votes)) {
+        for (const [k, v] of Object.entries(raw.votes)) {
+          if (!v || typeof v !== "object") continue;
+          if (!/^(\d+|custom_\d+)$/.test(k)) continue;
+          if (!["left", "right", "draw"].includes(v.choice)) continue;
+          votes[k] = v;
+        }
+      }
+      const participantIds = Array.isArray(raw.participantIds) ? raw.participantIds.filter((x) => typeof x === "string") : [];
+      const derived = new Set(participantIds);
+      raw.pairs.forEach(([a, b]) => { derived.add(a); derived.add(b); });
+      const now = Date.now();
+      return {
+        id: typeof raw.id === "string" && /^[\w-]+$/.test(raw.id) ? raw.id : `sess_${now}_${Math.random().toString(36).slice(2, 6)}`,
+        name: typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, 120) : "导入的存档",
+        createdAt: Number.isFinite(raw.createdAt) ? raw.createdAt : now,
+        updatedAt: now,
+        groupKey: typeof raw.groupKey === "string" ? raw.groupKey : "imported",
+        blindAllowed: raw.blindAllowed !== false,
+        scopeLabel: typeof raw.scopeLabel === "string" ? raw.scopeLabel : "导入",
+        participantIds: [...derived],
+        pairs: raw.pairs.map(([a, b]) => [a, b]),
+        currentIndex: Number.isInteger(raw.currentIndex) && raw.currentIndex >= 0 ? Math.min(raw.currentIndex, raw.pairs.length - 1) : 0,
+        votes,
+        voteLog: Array.isArray(raw.voteLog) ? raw.voteLog.filter((v) => v && typeof v === "object") : [],
+      };
+    }
+
     async function createNewSession(groupKey = "track:api", customName = "") {
       cancelAutoNext();
       const resolvedKey = groupKey === "current_group"
@@ -2710,6 +2750,26 @@
       document.getElementById("resumeBanner").classList.remove("show");
       archiveDialog.close();
       switchTab("duel");
+    });
+    document.getElementById("btnImportSession").addEventListener("click", () => {
+      document.getElementById("importSessionFile").click();
+    });
+    document.getElementById("importSessionFile").addEventListener("change", async (e) => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = "";
+      if (!file) return;
+      try {
+        const sess = normalizeImportedSession(JSON.parse(await file.text()));
+        const clash = state.sessions.some((x) => x.id === sess.id);
+        if (clash) sess.id = `sess_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        await ArenaDB.putSession(sess);
+        state.sessions = await ArenaDB.getAllSessions();
+        renderArchiveDialog();
+        const votedCnt = Object.keys(sess.votes).filter((k) => /^\d+$/.test(k)).length;
+        spawnDanmaku(`📥 已导入存档「${sess.name}」（${sess.pairs.length.toLocaleString()} 对，已投 ${votedCnt.toLocaleString()}）${clash ? "，与现有存档 id 冲突，已作为副本导入" : ""}`, true);
+      } catch (err) {
+        spawnDanmaku(`⚠️ 导入失败：${err.message || "不是有效的存档 JSON"}`, true);
+      }
     });
     document.getElementById("historySearch").addEventListener("input", (e) => {
       state.histSearch = e.target.value; state.histPage = 1; renderArchiveDialog();
