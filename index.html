@@ -470,6 +470,14 @@
     }
     @keyframes flyLeft { from { transform: translateX(102vw); } to { transform: translateX(-110%); } }
 
+    /* 减少动态效果：弹幕改静止通知条、投票不摇晃、过渡直接到位 */
+    @media (prefers-reduced-motion: reduce) {
+      .pot.shake { animation: none; }
+      .danmaku-layer { position: static; height: auto; overflow: visible; padding: 4px 12px; }
+      .danmaku-item { animation: none; position: static; display: inline-block; margin: 2px 6px 2px 0; }
+      .pot, .btn, #hpLeft, #hpRight, .auto-next-fill, .buf-fill, .session-card, .big-close { transition: none; }
+    }
+
     .danmaku-bar {
       margin-top: 14px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
       padding: 10px 14px; border-radius: 12px; background: var(--bg-panel); border: 1px solid var(--border);
@@ -1362,7 +1370,12 @@
       if (hi) el.style.borderColor = "#f5c542";
       el.style.animationDuration = `${7.5 + Math.random() * 4}s`;
       danmakuLayer.appendChild(el);
-      el.addEventListener("animationend", () => el.remove());
+      // reduced-motion 下 CSS 关了飞行动画，animationend 不会触发，必须定时清理
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        setTimeout(() => el.remove(), 5000);
+      } else {
+        el.addEventListener("animationend", () => el.remove());
+      }
     }
     setInterval(() => {
       if (state.danmakuOn && !document.hidden) spawnDanmaku(AUTO_DANMAKU[Math.floor(Math.random() * AUTO_DANMAKU.length)]);
